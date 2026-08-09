@@ -1,5 +1,6 @@
 
 
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -148,6 +149,12 @@
         <button id="csvBtn" onclick="downloadCSV()">CSV 다운로드</button>
       </div>
       <div class="field">
+        <label>유입경로</label>
+        <select id="sourceFilter">
+          <option value="__all__">전체</option>
+        </select>
+      </div>
+      <div class="field">
         <label>결제 확인 필터</label>
         <select id="paidFilter">
           <option value="all">전체 보기</option>
@@ -176,13 +183,14 @@
             <th>연락처</th>
             <th>이메일</th>
             <th>메모</th>
+            <th>유입경로</th>
             <th>상태</th>
             <th>예약접수 시각</th>
             <th>관리</th>
           </tr>
         </thead>
         <tbody id="tableBody">
-          <tr><td colspan="11" class="loading">불러오는 중...</td></tr>
+          <tr><td colspan="12" class="loading">불러오는 중...</td></tr>
         </tbody>
       </table>
     </div>
@@ -194,7 +202,8 @@
       <b>결제확인 체크박스</b>는 실제 Firebase 데이터의 status 값을 confirmed로 바꿔서, 해당 시간대가 영구적으로 잠기도록(이중예약 방지) 만들어요. 체크 즉시 예약 위젯에도 반영돼요.<br>
       <b style="color:#D01C28;">⚠️중복</b> 표시는 같은 연락처로 미결제 예약이 여러 건 있다는 뜻이에요. 이땐 아임웹 주문 생성 시각과, 이 표의 "예약접수 시각" 중 <b>가장 가까운 시각의 건</b>이 실제 결제된 예약일 확률이 높아요 (고객은 보통 예약 직후 바로 결제 페이지로 넘어가기 때문).<br>
       <b>"날짜/반"</b> 열은 원데이클래스처럼 날짜기반 강의는 실제 날짜(YYYY-MM-DD)가, 정규반처럼 요일반 기반(rolling capacity) 강의는 "월요일반" 같은 반 이름이 표시돼요. 반 기반 강의는 특정 날짜가 아니라 그 반 자체에 정원이 걸려있어서 날짜 개념이 없어요.<br>
-      <b>"메모"</b> 열은 예약자가 예약 시 남긴 선택 입력(예: 결제자와 예약자가 다른 경우 보호자/학생 이름)이에요. 김하준-김동주 케이스처럼 예약자와 결제자 이름이 다를 때 대조하는 용도로 쓰세요.
+      <b>"메모"</b> 열은 예약자가 예약 시 남긴 선택 입력(예: 결제자와 예약자가 다른 경우 보호자/학생 이름)이에요. 김하준-김동주 케이스처럼 예약자와 결제자 이름이 다를 때 대조하는 용도로 쓰세요.<br>
+      <b>"유입경로"</b> 열은 예약 위젯 URL에 <code>&src=danggeun</code>, <code>&src=naver</code> 같은 값을 붙여서 광고를 집행했을 때만 채워져요. 값이 없으면 자연유입/직접방문으로 간주해 '-'로 표시돼요. 새 광고 채널을 쓸 땐 위 상단 필터에서 바로 골라 성과를 비교할 수 있어요.
     </footer>
   </main>
 </div>
@@ -223,6 +232,21 @@ function displayDateOf(b) {
     return course.classes[b.date].label + ` (${b.date})`;
   }
   return b.date;
+}
+
+// 예약 위젯 URL의 ?src= 값을 사람이 읽기 쉬운 라벨로 변환.
+// 새 채널을 추가할 때는 이 맵에 한 줄만 추가하면 됨 (매핑에 없는 값은 원본 그대로 표시).
+const SOURCE_LABELS = {
+  danggeun: '당근마켓',
+  naver: '네이버',
+  google: '구글',
+  youtube: '유튜브',
+  instagram: '인스타그램',
+  kakao: '카카오'
+};
+function displaySourceOf(b) {
+  if (!b.source) return '-';
+  return SOURCE_LABELS[b.source.toLowerCase()] || b.source;
 }
 
 async function togglePaid(bookingKey, checkbox) {
@@ -297,13 +321,14 @@ async function init() {
   document.getElementById('toDate').addEventListener('change', render);
   document.getElementById('searchInput').addEventListener('input', render);
   document.getElementById('paidFilter').addEventListener('change', render);
+  document.getElementById('sourceFilter').addEventListener('change', render);
   document.getElementById('hidePastToggle').addEventListener('change', render);
 }
 init();
 
 
 async function loadData() {
-  document.getElementById('tableBody').innerHTML = '<tr><td colspan="9" class="loading">불러오는 중...</td></tr>';
+  document.getElementById('tableBody').innerHTML = '<tr><td colspan="12" class="loading">불러오는 중...</td></tr>';
   try {
     // Firebase 규칙상 /bookings 최상위는 읽기 권한이 없고, /bookings/{courseId} 단위부터 읽기 가능함.
     // 그래서 먼저 courses 목록을 가져온 뒤, 강의별로 따로 bookings를 요청함.
@@ -341,6 +366,7 @@ async function loadData() {
           phone: node.phone || '-',
           email: node.email || '',
           memo: node.memo || '',
+          source: node.source || '',
           status: node.status || 'pending',
           bookedAt: node.bookedAt || ''
         });
@@ -358,10 +384,11 @@ async function loadData() {
     }
 
     populateCourseSelect();
+    populateSourceSelect();
     render();
   } catch (err) {
     document.getElementById('tableBody').innerHTML =
-      `<tr><td colspan="9" class="empty">데이터를 불러오지 못했어요. (${err.message})</td></tr>`;
+      `<tr><td colspan="12" class="empty">데이터를 불러오지 못했어요. (${err.message})</td></tr>`;
   }
 }
 
@@ -374,6 +401,20 @@ function populateCourseSelect() {
     const opt = document.createElement('option');
     opt.value = cid;
     opt.textContent = allCourses[cid]?.name ? `${allCourses[cid].name} (${cid})` : cid;
+    sel.appendChild(opt);
+  });
+  if ([...sel.options].some(o => o.value === prevValue)) sel.value = prevValue;
+}
+
+function populateSourceSelect() {
+  const sel = document.getElementById('sourceFilter');
+  const prevValue = sel.value;
+  const sources = new Set(allBookingsFlat.map(b => b.source).filter(Boolean));
+  sel.innerHTML = '<option value="__all__">전체</option><option value="__none__">유입경로 없음(자연유입)</option>';
+  sources.forEach(src => {
+    const opt = document.createElement('option');
+    opt.value = src;
+    opt.textContent = SOURCE_LABELS[src.toLowerCase()] || src;
     sel.appendChild(opt);
   });
   if ([...sel.options].some(o => o.value === prevValue)) sel.value = prevValue;
@@ -393,6 +434,7 @@ function render() {
   const toDate = document.getElementById('toDate').value;
   const search = document.getElementById('searchInput').value.trim().toLowerCase();
   const paidFilter = document.getElementById('paidFilter').value;
+  const sourceFilter = document.getElementById('sourceFilter').value;
   const hidePast = document.getElementById('hidePastToggle').checked;
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -407,6 +449,8 @@ function render() {
     const isPaid = b.status === 'confirmed';
     if (paidFilter === 'paid' && !isPaid) return false;
     if (paidFilter === 'unpaid' && isPaid) return false;
+    if (sourceFilter === '__none__' && b.source) return false;
+    if (sourceFilter !== '__all__' && sourceFilter !== '__none__' && b.source !== sourceFilter) return false;
     if (hidePast) {
       // 반(요일) 기반 강의는 date 자리에 classKey("mon" 등)가 들어있어 "완료"라는 개념이 없음 -> 항상 표시
       const course = allCourses[b.courseId];
@@ -444,7 +488,7 @@ function renderStats(list) {
 function renderTable(list) {
   const tbody = document.getElementById('tableBody');
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="11" class="empty">조건에 맞는 예약이 없어요.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" class="empty">조건에 맞는 예약이 없어요.</td></tr>';
     return;
   }
 
@@ -486,6 +530,7 @@ function renderTable(list) {
         <td>${b.phone}${dupWarning}</td>
         <td>${b.email || '-'}</td>
         <td>${b.memo || '-'}</td>
+        <td>${displaySourceOf(b)}</td>
         <td>${statusHtml}</td>
         <td>${bookedAtDisplay}</td>
         <td><button onclick="deleteBooking('${key}', this)" style="background:#FDEBEC; color:#D01C28; border:1px solid #F5C2C7; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:700; cursor:pointer;">삭제</button></td>
@@ -500,6 +545,7 @@ function downloadCSV() {
   const toDate = document.getElementById('toDate').value;
   const search = document.getElementById('searchInput').value.trim().toLowerCase();
   const paidFilter = document.getElementById('paidFilter').value;
+  const sourceFilter = document.getElementById('sourceFilter').value;
 
   let filtered = allBookingsFlat.filter(b => {
     if (courseFilter && courseFilter !== '__all__' && b.courseId !== courseFilter) return false;
@@ -512,15 +558,18 @@ function downloadCSV() {
     const isPaid = b.status === 'confirmed';
     if (paidFilter === 'paid' && !isPaid) return false;
     if (paidFilter === 'unpaid' && isPaid) return false;
+    if (sourceFilter === '__none__' && b.source) return false;
+    if (sourceFilter !== '__all__' && sourceFilter !== '__none__' && b.source !== sourceFilter) return false;
     return true;
   });
   filtered.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
-  const header = ['결제확인','강의명','날짜/반','시간','이름','연락처','이메일','메모','상태','예약접수시각','강의ID'];
+  const header = ['결제확인','강의명','날짜/반','시간','이름','연락처','이메일','메모','유입경로','상태','예약접수시각','강의ID'];
   const rows = filtered.map(b => [
     b.status === 'confirmed' ? 'O' : '',
     (allCourses[b.courseId] && allCourses[b.courseId].name) || b.courseId,
     displayDateOf(b), b.time, b.name, b.phone, b.email, b.memo,
+    displaySourceOf(b),
     b.status === 'confirmed' ? '결제확정' : ((b.status === 'pending' && isExpiredPending(b)) ? '대기중(만료가능)' : (b.status || '알수없음')),
     b.bookedAt ? new Date(b.bookedAt).toLocaleString('ko-KR') : '',
     b.courseId
