@@ -366,6 +366,7 @@ async function loadData() {
           phone: node.phone || '-',
           email: node.email || '',
           memo: node.memo || '',
+          count: parseInt(node.count, 10) > 1 ? parseInt(node.count, 10) : 1,
           source: node.source || '',
           status: node.status || 'pending',
           bookedAt: node.bookedAt || ''
@@ -526,7 +527,7 @@ function renderTable(list) {
         <td>${courseName}</td>
         <td>${displayDateOf(b)}</td>
         <td>${b.time}</td>
-        <td>${b.name}</td>
+        <td>${b.name}${b.count > 1 ? ` <b style="color:#2F6BFF">(${b.count}명)</b>` : ''}</td>
         <td>${b.phone}${dupWarning}</td>
         <td>${b.email || '-'}</td>
         <td>${b.memo || '-'}</td>
@@ -568,7 +569,7 @@ function downloadCSV() {
   const rows = filtered.map(b => [
     b.status === 'confirmed' ? 'O' : '',
     (allCourses[b.courseId] && allCourses[b.courseId].name) || b.courseId,
-    displayDateOf(b), b.time, b.name, b.phone, b.email, b.memo,
+    displayDateOf(b), b.time, (b.count > 1 ? `${b.name} (${b.count}명)` : b.name), b.phone, b.email, b.memo,
     displaySourceOf(b),
     b.status === 'confirmed' ? '결제확정' : ((b.status === 'pending' && isExpiredPending(b)) ? '대기중(만료가능)' : (b.status || '알수없음')),
     b.bookedAt ? new Date(b.bookedAt).toLocaleString('ko-KR') : '',
